@@ -36,7 +36,11 @@ python -m pip install -e "$PR" >/tmp/roboarm-pip.log
 CKPT=""
 POLICY="scripted"
 if [[ "$MODE" == "train" ]]; then
-  python -m twin train --skill "$SKILL" --steps 50000 --no-catalog
+  STEPS=50000
+  if [[ "$GYM" == "barrier" ]]; then
+    STEPS=500000
+  fi
+  python -m twin train --skill "$SKILL" --steps "$STEPS" --no-catalog
   CKPT=$(python - <<'PY'
 import json
 from pathlib import Path
