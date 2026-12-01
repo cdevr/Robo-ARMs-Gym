@@ -1,0 +1,39 @@
+<mujoco model="so101_five_blocks">
+  <include file="scene.xml"/>
+  <option impratio="50" noslip_iterations="5"/>
+  <worldbody>
+    <body name="table" pos="0.26 0 0.01">
+      <geom name="table_top" type="box" size="0.14 0.16 0.01" rgba="0.42 0.36 0.30 1" friction="1.4 0.08 0.01"/>
+    </body>
+    <body name="pad_0" pos="0.2 -0.1 0.021"><geom type="cylinder" size="0.019 0.001" rgba="0.9 0.2 0.2 0.45" contype="0" conaffinity="0"/></body>
+    <body name="block_0" pos="0.29 -0.1 0.034">
+      <freejoint name="block_0_free"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="4e-6 4e-6 4e-6"/>
+      <geom type="box" size="0.012 0.012 0.012" rgba="0.9 0.2 0.2 1" friction="1.8 0.12 0.01" condim="4" solref="0.02 1" solimp="0.9 0.95 0.001"/>
+    </body>
+    <body name="pad_1" pos="0.2 -0.05 0.021"><geom type="cylinder" size="0.019 0.001" rgba="0.9 0.6 0.1 0.45" contype="0" conaffinity="0"/></body>
+    <body name="block_1" pos="0.29 -0.05 0.034">
+      <freejoint name="block_1_free"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="4e-6 4e-6 4e-6"/>
+      <geom type="box" size="0.012 0.012 0.012" rgba="0.9 0.6 0.1 1" friction="1.8 0.12 0.01" condim="4" solref="0.02 1" solimp="0.9 0.95 0.001"/>
+    </body>
+    <body name="pad_2" pos="0.2 0 0.021"><geom type="cylinder" size="0.019 0.001" rgba="0.2 0.7 0.2 0.45" contype="0" conaffinity="0"/></body>
+    <body name="block_2" pos="0.29 0 0.034">
+      <freejoint name="block_2_free"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="4e-6 4e-6 4e-6"/>
+      <geom type="box" size="0.012 0.012 0.012" rgba="0.2 0.7 0.2 1" friction="1.8 0.12 0.01" condim="4" solref="0.02 1" solimp="0.9 0.95 0.001"/>
+    </body>
+    <body name="pad_3" pos="0.2 0.05 0.021"><geom type="cylinder" size="0.019 0.001" rgba="0.2 0.4 0.9 0.45" contype="0" conaffinity="0"/></body>
+    <body name="block_3" pos="0.29 0.05 0.034">
+      <freejoint name="block_3_free"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="4e-6 4e-6 4e-6"/>
+      <geom type="box" size="0.012 0.012 0.012" rgba="0.2 0.4 0.9 1" friction="1.8 0.12 0.01" condim="4" solref="0.02 1" solimp="0.9 0.95 0.001"/>
+    </body>
+    <body name="pad_4" pos="0.2 0.1 0.021"><geom type="cylinder" size="0.019 0.001" rgba="0.7 0.2 0.8 0.45" contype="0" conaffinity="0"/></body>
+    <body name="block_4" pos="0.29 0.1 0.034">
+      <freejoint name="block_4_free"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="4e-6 4e-6 4e-6"/>
+      <geom type="box" size="0.012 0.012 0.012" rgba="0.7 0.2 0.8 1" friction="1.8 0.12 0.01" condim="4" solref="0.02 1" solimp="0.9 0.95 0.001"/>
+    </body>
+  </worldbody>
+</mujoco>
