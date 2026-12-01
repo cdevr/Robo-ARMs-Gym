@@ -70,15 +70,16 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
           persist-credentials: false
       - name: Fetch pull request
-        run: git fetch --no-tags origin ${{ needs.resolve.outputs.sha }}
+        run: git fetch --no-tags origin "pull/${{ needs.resolve.outputs.pr }}/head"
       - id: review
         run: |
           set -euo pipefail
           python -m governance.guard \
             --base "origin/${{ github.event.repository.default_branch }}" \
-            --head "${{ needs.resolve.outputs.sha }}" > decision.json
+            --head FETCH_HEAD > decision.json
           python - <<'PY'
           import json, os
           decision = json.load(open("decision.json", encoding="utf-8"))
@@ -113,7 +114,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.resolve.outputs.sha }}
+          ref: refs/pull/${{ needs.resolve.outputs.pr }}/head
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
@@ -164,7 +165,7 @@ jobs:
       - name: Pull request
         uses: actions/checkout@v4
         with:
-          ref: ${{ needs.resolve.outputs.sha }}
+          ref: refs/pull/${{ needs.resolve.outputs.pr }}/head
           path: pr
           persist-credentials: false
       - uses: actions/download-artifact@v4
