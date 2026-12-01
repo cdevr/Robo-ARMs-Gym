@@ -178,7 +178,7 @@ jobs:
           AI_GATEWAY_KEY: ${{ secrets.AI_GATEWAY_KEY }}
           AI_GATEWAY_BASE_URL: ${{ secrets.AI_GATEWAY_BASE_URL }}
           ROBOARM_GPU_MODEL: robo-arm-gpu-probe
-        run: python -m governance.admit --receipt "$RUNNER_TEMP/gateway.json"
+        run: python3 -m governance.admit --receipt "$RUNNER_TEMP/gateway.json"
       - name: Train or eval without gateway credentials
         env:
           MODE: ${{ needs.guard.outputs.mode }}
@@ -194,6 +194,7 @@ jobs:
         if: always()
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
         run: |
           if [ ! -f certificate.md ]; then
             echo "The train job stopped before it could write a certificate." > certificate.md
@@ -206,7 +207,7 @@ jobs:
           SKILL: ${{ needs.guard.outputs.skill }}
         run: |
           set -euo pipefail
-          passed=$(python -c 'import json; print(json.load(open("certificate.json"))["passed"])')
+          passed=$(python3 -c 'import json; print(json.load(open("certificate.json"))["passed"])')
           if [ "$passed" != "True" ]; then
             exit 0
           fi
@@ -221,4 +222,4 @@ jobs:
           gh auth setup-git
           git push origin "HEAD:${{ needs.resolve.outputs.branch }}"
       - name: Gate
-        run: python -c 'import json,sys; sys.exit(0 if json.load(open("certificate.json"))["passed"] else 1)'
+        run: python3 -c 'import json,sys; sys.exit(0 if json.load(open("certificate.json"))["passed"] else 1)'

@@ -23,6 +23,14 @@ export PYTHONPATH="$PR"
 export MUJOCO_GL="${MUJOCO_GL:-egl}"
 unset AI_GATEWAY_KEY AI_GATEWAY_BASE_URL SNYK_TOKEN GITHUB_TOKEN GH_TOKEN || true
 
+# The GPU node has python3 and no python on PATH. Keep the install out of the OS Python.
+VENV="${ROBOARM_VENV:-$HOME/.cache/robo-arm-gym-venv}"
+if [[ ! -x "$VENV/bin/python" ]]; then
+  python3 -m venv "$VENV"
+fi
+# shellcheck disable=SC1091
+source "$VENV/bin/activate"
+
 python -m pip install -e "$PR" >/tmp/roboarm-pip.log
 
 CKPT=""
