@@ -28,7 +28,7 @@ python -m pip install -e "$PR" >/tmp/roboarm-pip.log
 CKPT=""
 POLICY="scripted"
 if [[ "$MODE" == "train" ]]; then
-  python -m twin train --skill "$GYM" --steps 50000 --no-catalog
+  python -m twin train --skill "$SKILL" --steps 50000 --no-catalog
   CKPT=$(python - <<'PY'
 import json
 from pathlib import Path
@@ -45,9 +45,9 @@ elif [[ "$MODE" == "eval-zip" ]]; then
 fi
 
 if [[ -n "$CKPT" ]]; then
-  python -m twin eval --skill "$GYM" --policy "$POLICY" --model "$CKPT" --episodes 50 > /tmp/roboarm-eval.json
+  python -m twin eval --skill "$SKILL" --policy "$POLICY" --model "$CKPT" --episodes 50 > /tmp/roboarm-eval.json
 else
-  python -m twin eval --skill "$GYM" --policy scripted --episodes 50 > /tmp/roboarm-eval.json
+  python -m twin eval --skill "$SKILL" --policy scripted --episodes 50 > /tmp/roboarm-eval.json
 fi
 
 PYTHONPATH="$TRUSTED" python - "$SKILL" "$GYM" "$POLICY" "$CKPT" "$SNYK" "$GATEWAY" "$PR" "$OUT" <<'PY'

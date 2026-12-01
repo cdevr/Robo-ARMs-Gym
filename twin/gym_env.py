@@ -17,24 +17,46 @@ except ImportError as exc:  # pragma: no cover
     ) from exc
 
 
-def make_twin(skill: str, seed: int = 0):
-    if skill == "barrier":
+def _builtin_twin(gym_name: str, seed: int):
+    if gym_name == "barrier":
         from twin.barrier_env import BarrierTwin
 
         return BarrierTwin(seed=seed)
-    if skill == "place":
+    if gym_name == "place":
         from twin.place_env import PlaceTwin
 
         return PlaceTwin(seed=seed)
-    if skill == "reach":
+    if gym_name == "reach":
         from twin.reach_env import ReachTwin
 
         return ReachTwin(seed=seed)
-    if skill == "aloha-reach":
+    if gym_name == "aloha-reach":
         from twin.aloha_mini2 import AlohaMini2Reach
 
         return AlohaMini2Reach(seed=seed)
-    raise ValueError(f"unknown skill {skill!r} (use reach, place, barrier, or aloha-reach)")
+    return None
+
+
+def make_twin(skill: str, seed: int = 0):
+    """Build the env for a skill folder. ``gym:`` in the manifest picks the twin.
+
+    ``TwinGym`` keeps the skill folder name, so ``skills/<skill>/reward.py``
+    still applies when the folder name is not itself a built-in gym.
+    """
+    built = _builtin_twin(skill, seed)
+    if built is not None:
+        return built
+    from skills.registry import load
+
+    try:
+        manifest = load(skill)
+    except FileNotFoundError as exc:
+        raise ValueError(f"unknown skill {skill!r}") from exc
+    gym_name = str(manifest.get("gym") or skill)
+    built = _builtin_twin(gym_name, seed)
+    if built is None:
+        raise ValueError(f"unsupported gym {gym_name!r} for skill {skill!r}")
+    return built
 
 
 class TwinGym(gym.Env):

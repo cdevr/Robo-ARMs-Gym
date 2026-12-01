@@ -69,21 +69,9 @@ SKILLS = ("reach", "place", "barrier", "aloha-reach")
 
 
 def _make_env(skill: str, seed: int):
-    if skill == "barrier":
-        from twin.barrier_env import BarrierTwin
+    from twin.gym_env import make_twin
 
-        return BarrierTwin(seed=seed)
-    if skill == "place":
-        from twin.place_env import PlaceTwin
-
-        return PlaceTwin(seed=seed)
-    if skill == "aloha-reach":
-        from twin.aloha_mini2 import AlohaMini2Reach
-
-        return AlohaMini2Reach(seed=seed)
-    from twin.reach_env import ReachTwin
-
-    return ReachTwin(seed=seed)
+    return make_twin(skill, seed=seed)
 
 
 def _load_ppo(model_path: str):
@@ -95,6 +83,17 @@ def _load_ppo(model_path: str):
     return PPO.load(str(path), device="cpu")
 
 
+def _gym_of(skill: str) -> str:
+    if skill in SKILLS:
+        return skill
+    try:
+        from skills.registry import load
+
+        return str(load(skill).get("gym") or skill)
+    except Exception:
+        return skill
+
+
 def _policy_action(env, skill: str, policy: str, model=None):
     if policy == "ppo":
         if model is None:
@@ -102,6 +101,7 @@ def _policy_action(env, skill: str, policy: str, model=None):
         from twin.train import predict_action
 
         return predict_action(model, env.obs())
+    skill = _gym_of(skill)
     if skill == "barrier":
         from twin.barrier_control import scripted_barrier_action
 
