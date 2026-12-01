@@ -76,3 +76,31 @@ Replay a demo:
 ```
 
 A hand-taught demo is homework. A certificate still requires the train gate in `GOVERNANCE.md`.
+
+## Five-block task environment
+
+`five-blocks` is a shared MuJoCo scene with five colored cubes and five
+matching-colored pads. Cubes start in a row behind the empty pads. The Gym
+interface has six joint-delta actions and 55 observations: robot joint
+positions and velocities, end-effector position, all block and pad positions,
+gripper opening, the current target position, a one-hot active block, and
+fractional stage progress. Coordinates are in meters in the world frame.
+
+Define a skill in `skills/<name>/skill.yaml` with `gym: five-blocks` and an
+ordered `success.stages` list. Each stage has a `block` index and exactly one
+`pad` or `on_block` index, all from 0 to 4. A stage completes when the active
+block is within 12 mm of the pad's block-center target or directly above the
+other block by one block height, and the gripper is open. Stages must be reached
+in order, so repeat a block with different pads to specify a journey. The
+episode ends when all stages are complete or `horizon_steps` is reached.
+The built-in `five-block-shuttle` and `five-block-stack` skills are examples;
+copy either manifest to create another task. These are task definitions, not
+trained or certified policies.
+
+```bash
+python -m twin train --skill five-block-stack --steps 50000
+python -m twin eval --skill five-block-shuttle --policy random --episodes 1
+```
+
+Five-block skills support random and PPO evaluation; no scripted controller is
+provided. PPO models are specific to the task they were trained on.

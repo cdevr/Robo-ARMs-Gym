@@ -102,6 +102,10 @@ def _policy_action(env, skill: str, policy: str, model=None):
 
         return predict_action(model, env.obs())
     skill = _gym_of(skill)
+    if skill == "five-blocks":
+        if policy != "random":
+            raise ValueError("five-block skills support random or PPO policies")
+        return env.rng.uniform(-1.0, 1.0, size=6)
     if skill == "barrier":
         from twin.barrier_control import scripted_barrier_action
 
@@ -333,7 +337,7 @@ def cmd_viewer(args: argparse.Namespace) -> int:
 
 
 def _add_skill_policy(sp: argparse.ArgumentParser, *, default_skill: str = "reach") -> None:
-    sp.add_argument("--skill", choices=SKILLS, default=default_skill)
+    sp.add_argument("--skill", default=default_skill)
     sp.add_argument(
         "--policy",
         choices=("jacobian", "scripted", "random", "ppo"),
@@ -369,7 +373,7 @@ def main(argv: list[str] | None = None) -> int:
     _add_skill_policy(pv)
 
     pt = sub.add_parser("train", help="PPO on the CPU twin (does not promote)")
-    pt.add_argument("--skill", choices=SKILLS, default="barrier")
+    pt.add_argument("--skill", default="barrier")
     pt.add_argument("--steps", type=int, default=50_000)
     pt.add_argument("--n-envs", type=int, default=1)
     pt.add_argument("--seed", type=int, default=0)

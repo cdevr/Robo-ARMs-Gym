@@ -38,11 +38,7 @@ def _builtin_twin(gym_name: str, seed: int):
 
 
 def make_twin(skill: str, seed: int = 0):
-    """Build the env for a skill folder. ``gym:`` in the manifest picks the twin.
-
-    ``TwinGym`` keeps the skill folder name, so ``skills/<skill>/reward.py``
-    still applies when the folder name is not itself a built-in gym.
-    """
+    """Build the twin named by a skill manifest, retaining its reward hook."""
     built = _builtin_twin(skill, seed)
     if built is not None:
         return built
@@ -53,6 +49,10 @@ def make_twin(skill: str, seed: int = 0):
     except FileNotFoundError as exc:
         raise ValueError(f"unknown skill {skill!r}") from exc
     gym_name = str(manifest.get("gym") or skill)
+    if gym_name == "five-blocks":
+        from twin.five_blocks_env import FiveBlocksTwin
+
+        return FiveBlocksTwin(skill=skill, seed=seed)
     built = _builtin_twin(gym_name, seed)
     if built is None:
         raise ValueError(f"unsupported gym {gym_name!r} for skill {skill!r}")
