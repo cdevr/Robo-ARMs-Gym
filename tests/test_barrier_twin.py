@@ -26,7 +26,7 @@ class BarrierTwinTests(unittest.TestCase):
         from twin.barrier_env import HORIZON, BarrierTwin
 
         env = BarrierTwin(seed=1)
-        self.assertEqual(env.obs().shape, (29,))
+        self.assertEqual(env.obs().shape, (30,))
         self.assertEqual(env.horizon, HORIZON)
 
     def test_reset_varies_fence_and_goal(self) -> None:
@@ -121,10 +121,24 @@ class BarrierTwinTests(unittest.TestCase):
 
         env = TwinGym(skill="barrier", seed=7)
         obs, _info = env.reset()
-        self.assertEqual(obs.shape, (29,))
+        self.assertEqual(obs.shape, (30,))
         self.assertEqual(env.action_space.shape, (6,))
         obs, _rew, _term, _trunc, _info = env.step(env.action_space.sample() * 0.0)
-        self.assertEqual(obs.shape, (29,))
+        self.assertEqual(obs.shape, (30,))
+
+    def test_zero_residual_finishes_one_episode(self) -> None:
+        import numpy as np
+        from twin.gym_env import TwinGym
+
+        env = TwinGym(skill="barrier", seed=0, residual=True)
+        obs, _ = env.reset(seed=0)
+        done = False
+        info = {}
+        while not done:
+            obs, _rew, term, trunc, info = env.step(np.zeros(6, dtype=np.float32))
+            done = bool(term or trunc)
+        env.close()
+        self.assertTrue(info.get("success"), info.get("reason"))
 
 
 if __name__ == "__main__":

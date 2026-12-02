@@ -1,7 +1,7 @@
 """Lift a block over a barrier: pick at A, clear the wall, place at B.
 
 Matches skills/barrier/skill.yaml:
-  obs    = place obs (23) + wall_pos(3) + wall_size(3) = 29
+  obs    = place obs (23) + wall_pos(3) + wall_size(3) + step_frac(1) = 30
   action = joint_position_delta(6)  # gripper included
   pass   = cube within 2 cm of B, resting on the table, jaw open, wall untouched
   fail   = any contact with the wall, cube off the table, or 600 steps
@@ -125,7 +125,8 @@ class BarrierTwin(PlaceTwin):
     def obs(self) -> np.ndarray:
         if not self._ready:
             return super().obs()
-        return np.concatenate([super().obs(), self.wall_pos(), self.wall_size()])
+        frac = np.array([min(self.steps / float(self.horizon), 1.0)], dtype=np.float64)
+        return np.concatenate([super().obs(), self.wall_pos(), self.wall_size(), frac])
 
     def reset(self) -> np.ndarray:
         self.collided = False

@@ -37,12 +37,10 @@ CKPT=""
 POLICY="scripted"
 if [[ "$MODE" == "train" ]]; then
   STEPS=50000
-  BC=()
   if [[ "$GYM" == "barrier" ]]; then
-    STEPS=80000
-    BC=(--bc-steps 40000)
+    STEPS=2048
   fi
-  python -m twin train --skill "$SKILL" --steps "$STEPS" "${BC[@]}" --no-catalog
+  python -m twin train --skill "$SKILL" --steps "$STEPS" --no-catalog
   CKPT=$(python - <<'PY'
 import json
 from pathlib import Path

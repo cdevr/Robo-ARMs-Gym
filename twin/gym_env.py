@@ -2,7 +2,7 @@
 
 One env = one skill contract. Reach is 19-dim obs / 5-dim action.
 Place is 23-dim obs / 6-dim action (gripper included).
-Barrier is 29-dim obs / 6-dim action (place plus the fence pose).
+Barrier is 30-dim obs / 6-dim action (place plus the fence pose and step fraction).
 """
 
 from __future__ import annotations
@@ -37,6 +37,18 @@ def _builtin_twin(gym_name: str, seed: int):
     return None
 
 
+def gym_name_of(skill: str) -> str:
+    builtins = ("reach", "place", "barrier", "aloha-reach", "five-blocks")
+    if skill in builtins:
+        return skill
+    try:
+        from skills.registry import load
+
+        return str(load(skill).get("gym") or skill)
+    except Exception:
+        return skill
+
+
 def make_twin(skill: str, seed: int = 0):
     """Build the twin named by a skill manifest, retaining its reward hook."""
     built = _builtin_twin(skill, seed)
@@ -64,9 +76,10 @@ class TwinGym(gym.Env):
 
     metadata = {"render_modes": []}
 
-    def __init__(self, skill: str = "place", seed: int = 0) -> None:
+    def __init__(self, skill: str = "place", seed: int = 0, residual: bool = False) -> None:
         super().__init__()
         self.skill = skill
+        self.residual = bool(residual)
         self._inner = make_twin(skill, seed=seed)
         obs = np.asarray(self._inner.obs(), dtype=np.float32)
         n_act = 5 if skill == "reach" else 6
@@ -85,7 +98,13 @@ class TwinGym(gym.Env):
         return obs, {}
 
     def step(self, action):
-        obs, rew, done, info = self._inner.step(action)
+        act = np.asarray(action, dtype=np.float32).reshape(-1)
+        if self.residual and gym_name_of(self.skill) == "barrier":
+            from twin.barrier_control import scripted_barrier_action
+
+            base = np.asarray(scripted_barrier_action(self._inner), dtype=np.float32)
+            act = np.clip(base + 0.1 * act, -1.0, 1.0)
+        obs, rew, done, info = self._inner.step(act)
         from twin.rewards import shaped_reward
 
         obs_arr = np.asarray(obs, dtype=np.float32)

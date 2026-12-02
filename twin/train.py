@@ -61,8 +61,6 @@ def _expert_action(skill: str, gym_env) -> np.ndarray | None:
 def _bc_warmup(model, skill: str, *, steps: int, seed: int) -> int:
     """Clone the scripted teacher into the PPO actor. Returns samples used."""
     import torch
-    import torch.nn.functional as F
-    from stable_baselines3.common.utils import obs_as_tensor
 
     from twin.gym_env import TwinGym
 
@@ -70,47 +68,68 @@ def _bc_warmup(model, skill: str, *, steps: int, seed: int) -> int:
     if _expert_action(skill, gym_env) is None:
         gym_env.close()
         return 0
-    observations: list[np.ndarray] = []
-    actions: list[np.ndarray] = []
-    obs, _ = gym_env.reset(seed=seed)
-    for _ in range(max(0, steps)):
-        act = _expert_action(skill, gym_env)
-        if act is None:
-            break
-        observations.append(np.asarray(obs, dtype=np.float32))
-        actions.append(np.asarray(act, dtype=np.float32).reshape(-1))
-        obs, _, term, trunc, _ = gym_env.step(act)
-        if term or trunc:
-            obs, _ = gym_env.reset()
-    gym_env.close()
-    if len(observations) < 64:
-        return len(observations)
 
-    obs_np = np.stack(observations)
-    act_np = np.stack(actions)
-    device = model.device
-    optimizer = torch.optim.Adam(model.policy.parameters(), lr=3e-4)
-    batch = min(256, len(obs_np))
     rng = np.random.default_rng(seed)
-    model.policy.train()
-    updates = max(80, (len(obs_np) // batch) * 8)
-    for _ in range(updates):
-        sl = rng.integers(0, len(obs_np), size=batch)
-        obs_th = obs_as_tensor(obs_np[sl], device)
-        act_th = torch.as_tensor(act_np[sl], device=device)
-        dist = model.policy.get_distribution(obs_th)
-        loss = F.mse_loss(dist.distribution.mean, act_th)
-        optimizer.zero_grad()
-        loss.backward()
-        optimizer.step()
-    model.policy.set_training_mode(False)
-    return len(observations)
+    optimizer = torch.optim.Adam(model.policy.parameters(), lr=1e-3)
+
+    def _collect(n: int, beta: float) -> tuple[np.ndarray, np.ndarray]:
+        obs_rows: list[np.ndarray] = []
+        act_rows: list[np.ndarray] = []
+        obs, _ = gym_env.reset()
+        for _ in range(max(0, n)):
+            expert = _expert_action(skill, gym_env)
+            if expert is None:
+                break
+            take = expert if rng.random() < beta else predict_action(model, obs)
+            obs_rows.append(np.asarray(obs, dtype=np.float32))
+            act_rows.append(np.asarray(expert, dtype=np.float32).reshape(-1))
+            obs, _, term, trunc, _ = gym_env.step(take)
+            if term or trunc:
+                obs, _ = gym_env.reset()
+        if not obs_rows:
+            return np.zeros((0, 1), dtype=np.float32), np.zeros((0, 1), dtype=np.float32)
+        return np.stack(obs_rows), np.stack(act_rows)
+
+    def _fit(obs_np: np.ndarray, act_np: np.ndarray, epochs: int) -> None:
+        if len(obs_np) < 64:
+            return
+        batch = min(256, len(obs_np))
+        model.policy.train()
+        for _ in range(epochs):
+            perm = rng.permutation(len(obs_np))
+            for start in range(0, len(obs_np), batch):
+                sl = perm[start : start + batch]
+                obs_th, _ = model.policy.obs_to_tensor(obs_np[sl])
+                act_th = torch.as_tensor(act_np[sl], device=model.device)
+                actions, _, _ = model.policy(obs_th, deterministic=True)
+                loss = ((actions - act_th) ** 2).mean()
+                optimizer.zero_grad()
+                loss.backward()
+                optimizer.step()
+        model.policy.set_training_mode(False)
+        log_std = getattr(model.policy, "log_std", None)
+        if log_std is not None:
+            log_std.data.fill_(-3.0)
+
+    obs_np, act_np = _collect(steps, 1.0)
+    _fit(obs_np, act_np, epochs=12 if steps < 5000 else 25)
+    if steps >= 5000:
+        for beta in (0.7, 0.4, 0.2):
+            extra_o, extra_a = _collect(max(6000, steps // 4), beta)
+            if len(extra_o):
+                obs_np = np.concatenate([obs_np, extra_o])
+                act_np = np.concatenate([act_np, extra_a])
+            _fit(obs_np, act_np, epochs=8)
+    gym_env.close()
+    return int(len(obs_np))
 
 
-def _eval_success(model, skill: str, *, episodes: int, seed: int) -> float:
+def _eval_success(
+    model, skill: str, *, episodes: int, seed: int, residual: bool = False
+) -> float:
     from twin.gym_env import TwinGym
 
-    env = TwinGym(skill=skill, seed=seed)
+    env = TwinGym(skill=skill, seed=seed, residual=residual)
     ok = 0
     for i in range(episodes):
         obs, _ = env.reset(seed=seed + i)
@@ -153,9 +172,11 @@ def train(
         per_env = max(batch_size, total_timesteps // max(1, n_envs))
         n_steps = max(batch_size, (per_env // batch_size) * batch_size)
 
+    residual = _gym_name(skill) == "barrier"
+
     def _factory(i: int):
         def _init():
-            return TwinGym(skill=skill, seed=seed + i)
+            return TwinGym(skill=skill, seed=seed + i, residual=residual)
 
         return _init
 
@@ -181,17 +202,24 @@ def train(
             gae_lambda=0.95,
             clip_range=0.2,
             ent_coef=0.01,
-            policy_kwargs=dict(net_arch=[128, 128] if long_horizon else [64, 64]),
+            policy_kwargs=dict(net_arch=[256, 256] if long_horizon else [64, 64]),
             **common,
         )
 
     bc_samples = 0
     bc_rate = None
     skipped_ppo = False
-    if bc_steps and not resume:
+    if residual and not resume:
+        bc_rate = _eval_success(
+            model, skill, episodes=12, seed=seed + 3, residual=True
+        )
+        skipped_ppo = bc_rate >= 0.85
+    if bc_steps and not resume and not skipped_ppo:
         bc_samples = _bc_warmup(model, skill, steps=bc_steps, seed=seed)
         if bc_samples:
-            bc_rate = _eval_success(model, skill, episodes=20, seed=seed + 17)
+            bc_rate = _eval_success(
+                model, skill, episodes=20, seed=seed + 17, residual=residual
+            )
             skipped_ppo = bc_rate >= 0.85
 
     if not skipped_ppo:

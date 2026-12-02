@@ -224,16 +224,36 @@ def cmd_run(args: argparse.Namespace) -> int:
 
 
 def cmd_eval(args: argparse.Namespace) -> int:
-    env = _make_env(args.skill, args.seed)
+    from twin.gym_env import TwinGym, gym_name_of
+    from twin.train import predict_action
+
+    ppo = args.policy == "ppo"
+    residual = ppo and gym_name_of(args.skill) == "barrier"
+    env = (
+        TwinGym(skill=args.skill, seed=args.seed, residual=residual)
+        if ppo
+        else _make_env(args.skill, args.seed)
+    )
     successes = 0
     dists: list[float] = []
-    for _ in range(args.episodes):
-        env.reset()
-        done = False
-        info = {"success": False, "distance_m": 0.0}
-        while not done:
-            action = _policy_action(env, args.skill, args.policy, model=getattr(args, "_model", None))
-            _obs, _rew, done, info = env.step(action)
+    for episode in range(args.episodes):
+        if ppo:
+            obs, _ = env.reset(seed=args.seed + episode)
+            done = False
+            info = {"success": False, "distance_m": 0.0}
+            while not done:
+                action = predict_action(getattr(args, "_model"), obs)
+                obs, _rew, term, trunc, info = env.step(action)
+                done = bool(term or trunc)
+        else:
+            env.reset()
+            done = False
+            info = {"success": False, "distance_m": 0.0}
+            while not done:
+                action = _policy_action(
+                    env, args.skill, args.policy, model=getattr(args, "_model", None)
+                )
+                _obs, _rew, done, info = env.step(action)
         successes += int(bool(info["success"]))
         dists.append(float(info["distance_m"]))
     rate = successes / args.episodes if args.episodes else 0.0
