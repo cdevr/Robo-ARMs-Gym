@@ -93,6 +93,12 @@ block is within 12 mm of the pad's block-center target or directly above the
 other block by one block height, and the gripper is open. Stages must be reached
 in order, so repeat a block with different pads to specify a journey. The
 episode ends when all stages are complete or `horizon_steps` is reached.
+A stack stage can instead use `{block: any, on_block: any}` to sample two
+distinct blocks on each reset; the active block and target are observable.
+The stack skill rewards approach, two-finger contact, lifting, alignment,
+placement, and the final open-gripper release. Milestone bonuses are awarded
+once per stage.
+
 The built-in `five-block-shuttle` and `five-block-stack` skills are examples;
 copy either manifest to create another task. These are task definitions, not
 trained or certified policies.
