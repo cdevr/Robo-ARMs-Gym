@@ -70,6 +70,20 @@ class TwinPpoSmokeTests(unittest.TestCase):
         self.assertEqual(result["skill"], "reach")
         self.assertFalse(result["promoted"])
 
+    def test_bc_warmup_clones_reach_teacher(self) -> None:
+        from twin.train import train
+
+        result = train(
+            skill="reach",
+            total_timesteps=256,
+            n_envs=1,
+            seed=0,
+            catalog=False,
+            bc_steps=400,
+        )
+        self.assertGreater(result["bc_samples"], 64)
+        self.assertIsNotNone(result["bc_success_rate"])
+
 
 if __name__ == "__main__":
     unittest.main()

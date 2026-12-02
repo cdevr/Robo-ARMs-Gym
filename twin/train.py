@@ -23,6 +23,108 @@ def _device() -> str:
         return "cpu"
 
 
+def _gym_name(skill: str) -> str:
+    builtins = {"reach", "place", "barrier", "aloha-reach", "five-blocks"}
+    if skill in builtins:
+        return skill
+    try:
+        from skills.registry import load
+
+        return str(load(skill).get("gym") or skill)
+    except Exception:
+        return skill
+
+
+def _expert_action(skill: str, gym_env) -> np.ndarray | None:
+    """Scripted action on the inner twin, or None when this gym has no teacher."""
+    inner = gym_env._inner
+    name = _gym_name(skill)
+    if name == "barrier":
+        from twin.barrier_control import scripted_barrier_action
+
+        return np.asarray(scripted_barrier_action(inner), dtype=np.float32)
+    if name == "place":
+        from twin.place_control import scripted_place_action
+
+        return np.asarray(scripted_place_action(inner), dtype=np.float32)
+    if name == "aloha-reach":
+        from twin.aloha_mini2 import scripted_aloha_action
+
+        return np.asarray(scripted_aloha_action(inner), dtype=np.float32)
+    if name == "reach":
+        from twin.control import jacobian_p_action
+
+        return np.asarray(jacobian_p_action(inner), dtype=np.float32)
+    return None
+
+
+def _bc_warmup(model, skill: str, *, steps: int, seed: int) -> int:
+    """Clone the scripted teacher into the PPO actor. Returns samples used."""
+    import torch
+    import torch.nn.functional as F
+    from stable_baselines3.common.utils import obs_as_tensor
+
+    from twin.gym_env import TwinGym
+
+    gym_env = TwinGym(skill=skill, seed=seed)
+    if _expert_action(skill, gym_env) is None:
+        gym_env.close()
+        return 0
+    observations: list[np.ndarray] = []
+    actions: list[np.ndarray] = []
+    obs, _ = gym_env.reset(seed=seed)
+    for _ in range(max(0, steps)):
+        act = _expert_action(skill, gym_env)
+        if act is None:
+            break
+        observations.append(np.asarray(obs, dtype=np.float32))
+        actions.append(np.asarray(act, dtype=np.float32).reshape(-1))
+        obs, _, term, trunc, _ = gym_env.step(act)
+        if term or trunc:
+            obs, _ = gym_env.reset()
+    gym_env.close()
+    if len(observations) < 64:
+        return len(observations)
+
+    obs_np = np.stack(observations)
+    act_np = np.stack(actions)
+    device = model.device
+    optimizer = torch.optim.Adam(model.policy.parameters(), lr=3e-4)
+    batch = min(256, len(obs_np))
+    rng = np.random.default_rng(seed)
+    model.policy.train()
+    updates = max(80, (len(obs_np) // batch) * 8)
+    for _ in range(updates):
+        sl = rng.integers(0, len(obs_np), size=batch)
+        obs_th = obs_as_tensor(obs_np[sl], device)
+        act_th = torch.as_tensor(act_np[sl], device=device)
+        dist = model.policy.get_distribution(obs_th)
+        loss = F.mse_loss(dist.distribution.mean, act_th)
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+    model.policy.set_training_mode(False)
+    return len(observations)
+
+
+def _eval_success(model, skill: str, *, episodes: int, seed: int) -> float:
+    from twin.gym_env import TwinGym
+
+    env = TwinGym(skill=skill, seed=seed)
+    ok = 0
+    for i in range(episodes):
+        obs, _ = env.reset(seed=seed + i)
+        done = False
+        info = {"success": False}
+        while not done:
+            action = predict_action(model, obs)
+            obs, _, term, trunc, info = env.step(action)
+            done = bool(term or trunc)
+        ok += int(bool(info.get("success")))
+    env.close()
+    return ok / episodes if episodes else 0.0
+
+
 def train(
     *,
     skill: str = "place",
@@ -31,6 +133,7 @@ def train(
     seed: int = 0,
     resume: str | None = None,
     catalog: bool = True,
+    bc_steps: int = 0,
 ) -> dict:
     from stable_baselines3 import PPO
     from stable_baselines3.common.vec_env import DummyVecEnv, VecMonitor
@@ -67,26 +170,37 @@ def train(
     if resume:
         model = PPO.load(resume, env=env, device=device)
     else:
+        long_horizon = _gym_name(skill) in {"barrier", "place", "five-blocks"}
         model = PPO(
             "MlpPolicy",
             learning_rate=3e-4,
             n_steps=n_steps,
             batch_size=min(64, n_steps * n_envs),
             n_epochs=8,
-            gamma=0.99,
+            gamma=0.999 if long_horizon else 0.99,
             gae_lambda=0.95,
             clip_range=0.2,
             ent_coef=0.01,
-            policy_kwargs=dict(net_arch=[64, 64]),
+            policy_kwargs=dict(net_arch=[128, 128] if long_horizon else [64, 64]),
             **common,
         )
 
-    model.learn(
-        total_timesteps=total_timesteps,
-        log_interval=1,
-        tb_log_name=skill,
-        progress_bar=False,
-    )
+    bc_samples = 0
+    bc_rate = None
+    skipped_ppo = False
+    if bc_steps and not resume:
+        bc_samples = _bc_warmup(model, skill, steps=bc_steps, seed=seed)
+        if bc_samples:
+            bc_rate = _eval_success(model, skill, episodes=20, seed=seed + 17)
+            skipped_ppo = bc_rate >= 0.85
+
+    if not skipped_ppo:
+        model.learn(
+            total_timesteps=total_timesteps,
+            log_interval=1,
+            tb_log_name=skill,
+            progress_bar=False,
+        )
     final_path = run_dir / f"{skill}-ppo-{stamp}"
     model.save(str(final_path))
     zip_path = Path(str(final_path) + ".zip")
@@ -95,7 +209,7 @@ def train(
     uri = f"robo-arm/checkpoints/twin/{skill}/{zip_path.name}"
     result = {
         "skill": skill,
-        "timesteps": total_timesteps,
+        "timesteps": 0 if skipped_ppo else total_timesteps,
         "n_envs": n_envs,
         "device": device,
         "checkpoint": str(zip_path),
@@ -103,6 +217,10 @@ def train(
         "tensorboard": str(tb_dir),
         "monitor": monitor_path,
         "promoted": False,
+        "bc_steps": bc_steps,
+        "bc_samples": bc_samples,
+        "bc_success_rate": bc_rate,
+        "skipped_ppo": skipped_ppo,
     }
     (run_dir / "run.json").write_text(json.dumps(result, indent=2) + "\n")
 
@@ -117,9 +235,9 @@ def train(
                 metrics={
                     "skill": skill,
                     "backend": "mujoco-twin",
-                    "timesteps": total_timesteps,
+                    "timesteps": result["timesteps"],
                     "local_path": str(zip_path),
-                    "success_rate": None,
+                    "success_rate": bc_rate,
                 },
                 promoted=False,
             )

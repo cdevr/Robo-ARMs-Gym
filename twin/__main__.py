@@ -151,6 +151,7 @@ def cmd_train(args: argparse.Namespace) -> int:
         seed=args.seed,
         resume=args.resume,
         catalog=not args.no_catalog,
+        bc_steps=args.bc_steps,
     )
     print(json.dumps(result, indent=2))
     print(
@@ -378,6 +379,12 @@ def main(argv: list[str] | None = None) -> int:
     pt.add_argument("--n-envs", type=int, default=1)
     pt.add_argument("--seed", type=int, default=0)
     pt.add_argument("--resume", default=None, help="Existing PPO zip")
+    pt.add_argument(
+        "--bc-steps",
+        type=int,
+        default=0,
+        help="Clone the scripted teacher for this many env steps before PPO",
+    )
     pt.add_argument(
         "--no-catalog",
         action="store_true",
